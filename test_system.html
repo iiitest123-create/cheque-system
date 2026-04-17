@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <title>測試支票系統</title>
+    <style>
+        body { font-family: "Microsoft JhengHei"; padding: 20px; }
+        .test { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 8px; }
+        .pass { background: #d4edda; border-color: #c3e6cb; }
+        .fail { background: #f8d7da; border-color: #f5c6cb; }
+        h3 { margin-top: 0; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>🧪 支票系統測試報告</h1>
+    <div id="results"></div>
+    
+    <script>
+        const results = document.getElementById('results');
+        
+        async function runTests() {
+            // 測試 1: API 查詢支票
+            await testQuery();
+            
+            // 測試 2: API 統計功能
+            await testStats();
+            
+            // 測試 3: 前端數據處理
+            testFrontendLogic();
+        }
+        
+        async function testQuery() {
+            const testDiv = document.createElement('div');
+            testDiv.className = 'test';
+            testDiv.innerHTML = '<h3>測試 1: 查詢支票 API</h3><p>測試中...</p>';
+            results.appendChild(testDiv);
+            
+            try {
+                const response = await fetch('/api/stats?store=HQ&month=2026-04');
+                const data = await response.json();
+                
+                if (data.error) {
+                    testDiv.className = 'test fail';
+                    testDiv.innerHTML = `<h3>❌ 測試 1: 查詢支票 API</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                    return;
+                }
+                
+                // 檢查數據結構
+                const issues = [];
+                
+                if (!data.cheques || !Array.isArray(data.cheques)) {
+                    issues.push('❌ cheques 不是陣列');
+                }
+                
+                if (data.cheques && data.cheques.length > 0) {
+                    const sample = data.cheques[0];
+                    if (!sample.no) issues.push('❌ 缺少 no 欄位');
+                    if (!sample.supplier) issues.push('❌ 缺少 supplier 欄位');
+                    if (sample.amount === undefined) issues.push('❌ 缺少 amount 欄位');
+                    if (!sample.date) issues.push('❌ 缺少 date 欄位');
+                    if (sample.paid === undefined) issues.push('❌ 缺少 paid 欄位');
+                    if (!sample.type) issues.push('⚠️ 缺少 type 欄位（可能影響篩選）');
+                }
+                
+                if (issues.length === 0) {
+                    testDiv.className = 'test pass';
+                    testDiv.innerHTML = `
+                        <h3>✅ 測試 1: 查詢支票 API</h3>
+                        <p>返回 ${data.cheques.length} 張支票</p>
+                        <p>總金額: $${data.totalAmount.toLocaleString()}</p>
+                        <p>已付款: ${data.paidCount} | 未付款: ${data.unpaidCount}</p>
+                        <details>
+                            <summary>查看樣本數據</summary>
+                            <pre>${JSON.stringify(data.cheques.slice(0, 3), null, 2)}</pre>
+                        </details>
+                    `;
+                } else {
+                    testDiv.className = 'test fail';
+                    testDiv.innerHTML = `
+                        <h3>⚠️ 測試 1: 查詢支票 API - 發現問題</h3>
+                        <ul>${issues.map(i => `<li>${i}</li>`).join('')}</ul>
+                        <details>
+                            <summary>查看完整數據</summary>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </details>
+                    `;
+                }
+                
+            } catch (error) {
+                testDiv.className = 'test fail';
+                testDiv.innerHTML = `<h3>❌ 測試 1: 查詢支票 API</h3><p>錯誤: ${error.message}</p>`;
+            }
+        }
+        
+        async function testStats() {
+            const testDiv = document.createElement('div');
+            testDiv.className = 'test';
+            testDiv.innerHTML = '<h3>測試 2: 統計數據一致性</h3><p>測試中...</p>';
+            results.appendChild(testDiv);
+            
+            try {
+                const response = await fetch('/api/stats?store=HQ&month=2026-04');
+                const data = await response.json();
+                
+                if (data.error) {
+                    testDiv.className = 'test fail';
+                    testDiv.innerHTML = `<h3>❌ 測試 2: 統計數據一致性</h3><pre>${data.error}</pre>`;
+                    return;
+                }
+                
+                const issues = [];
+                
+                // 檢查數量一致性
+                const actualTotal = data.cheques.length;
+                if (actualTotal !== data.validCount) {
+                    issues.push(`❌ 支票數量不一致: cheques.length=${actualTotal}, validCount=${data.validCount}`);
+                }
+                
+                // 檢查金額一致性
+                const calculatedTotal = data.cheques.reduce((sum, c) => sum + (c.amount || 0), 0);
+                if (Math.abs(calculatedTotal - data.totalAmount) > 0.01) {
+                    issues.push(`❌ 總金額不一致: 計算=${calculatedTotal}, API返回=${data.totalAmount}`);
+                }
+                
+                // 檢查付款狀態一致性
+                const actualPaid = data.cheques.filter(c => c.paid).length;
+                const actualUnpaid = data.cheques.filter(c => !c.paid).length;
+                
+                if (actualPaid !== data.paidCount) {
+                    issues.push(`❌ 已付款數量不一致: 實際=${actualPaid}, API返回=${data.paidCount}`);
+                }
+                
+                if (actualUnpaid !== data.unpaidCount) {
+                    issues.push(`❌ 未付款數量不一致: 實際=${actualUnpaid}, API返回=${data.unpaidCount}`);
+                }
+                
+                if (issues.length === 0) {
+                    testDiv.className = 'test pass';
+                    testDiv.innerHTML = `
+                        <h3>✅ 測試 2: 統計數據一致性</h3>
+                        <p>所有數據一致！</p>
+                    `;
+                } else {
+                    testDiv.className = 'test fail';
+                    testDiv.innerHTML = `
+                        <h3>❌ 測試 2: 統計數據一致性 - 發現問題</h3>
+                        <ul>${issues.map(i => `<li>${i}</li>`).join('')}</ul>
+                    `;
+                }
+                
+            } catch (error) {
+                testDiv.className = 'test fail';
+                testDiv.innerHTML = `<h3>❌ 測試 2: 統計數據一致性</h3><p>錯誤: ${error.message}</p>`;
+            }
+        }
+        
+        function testFrontendLogic() {
+            const testDiv = document.createElement('div');
+            testDiv.className = 'test';
+            results.appendChild(testDiv);
+            
+            // 模擬前端數據處理
+            const mockCheques = [
+                { no: '001', supplier: '供應商A', amount: 1000, date: '2026-04-01', paid: true, type: '跨境' },
+                { no: '002', supplier: '供應商B', amount: 2000, date: '2026-04-05', paid: false, type: '鋪頭' },
+                { no: '003', supplier: '供應商C', amount: 1500, date: '2026-03-20', paid: false, type: '跨境' }
+            ];
+            
+            const issues = [];
+            
+            // 測試逾期判斷
+            const today = new Date();
+            mockCheques.forEach(c => {
+                c.isOverdue = !c.paid && new Date(c.date) < today;
+            });
+            
+            const overdueCount = mockCheques.filter(c => c.isOverdue).length;
+            if (overdueCount !== 1) {
+                issues.push(`❌ 逾期判斷錯誤: 應該有 1 張逾期，實際 ${overdueCount} 張`);
+            }
+            
+            // 測試篩選邏輯
+            const filtered = mockCheques.filter(c => c.type.includes('跨境'));
+            if (filtered.length !== 2) {
+                issues.push(`❌ 類別篩選錯誤: 應該有 2 張跨境支票，實際 ${filtered.length} 張`);
+            }
+            
+            // 測試排序
+            const sorted = [...mockCheques].sort((a, b) => new Date(a.date) - new Date(b.date));
+            if (sorted[0].no !== '003') {
+                issues.push(`❌ 日期排序錯誤: 最早應該是 003，實際是 ${sorted[0].no}`);
+            }
+            
+            if (issues.length === 0) {
+                testDiv.className = 'test pass';
+                testDiv.innerHTML = `
+                    <h3>✅ 測試 3: 前端邏輯</h3>
+                    <p>篩選、排序、逾期判斷都正常！</p>
+                `;
+            } else {
+                testDiv.className = 'test fail';
+                testDiv.innerHTML = `
+                    <h3>❌ 測試 3: 前端邏輯 - 發現問題</h3>
+                    <ul>${issues.map(i => `<li>${i}</li>`).join('')}</ul>
+                `;
+            }
+        }
+        
+        runTests();
+    </script>
+</body>
+</html>
